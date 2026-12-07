@@ -1,0 +1,238 @@
+name: 党务微学堂 · 定时更新与推送
+
+on:
+  schedule:
+    # =========================================================================
+    # 定时发布频率配置（注意：GitHub Actions 使用 UTC 时间，北京时间 = UTC + 8 小时）
+    # 如需调整频率，只需取消对应预设前的 "#" 并注释掉当前启用的那一行即可：
+    # =========================================================================
+
+    # 【默认启用】每周一 09:00（北京时间）= UTC 01:00
+    - cron: '0 1 * * 1'
+
+    # 【备选 1】每周一、周四 09:00（北京时间）= UTC 01:00
+    # - cron: '0 1 * * 1,4'
+
+    # 【备选 2】每月 1 日和 15 日 09:00（北京时间）= UTC 01:00
+    # - cron: '0 1 1,15 * *'
+
+    # 【备选 3】每天早上 08:00（北京时间）= UTC 00:00
+    # - cron: '0 0 * * *'
+
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: '运行模式：publish_next（发布新一期并更新归档）/ rebuild_only（仅重建网页不新增期号）'
+        required: true
+        default: 'publish_next'
+        type: choice
+        options:
+          - publish_next
+          - rebuild_only
+      topic_id:
+        description: '指定专题 ID（可选，如 topic-003；留空则按顺序自动轮播下一期）'
+        required: false
+        default: ''
+        type: string
+      skip_push:
+        description: '是否跳过支委微信推送（仅更新网页时勾选）'
+        required: false
+        default: false
+        type: boolean
+      force_even_if_paused:
+        description: '即使 data/config.json 处于寒暑假暂停状态，也强制发布并推送'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: 构建静态网页与归档
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出仓库代码
+        uses: actions/checkout@v4
+
+      - name: 配置 Python 3.11（纯标准库，无需 pip 安装依赖）
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: 校验专题与配置数据（validate_data.py）
+        run: python3 scripts/validate_data.py
+
+      - name: 配置 GitHub Pages 环境
+        id: pages
+        uses: actions/configure-pages@v5
+
+      - name: 抓取官方党建媒体速递（fetch_official_news.py）
+        run: python3 scripts/fetch_official_news.py
+
+      - name: 计算正式 GitHub Pages 站点地址
+        id: site_url
+        env:
+          REPO_OWNER: ${{ github.repository_owner }}
+          REPO_NAME: ${{ github.event.repository.name }}
+          PAGES_BASE_URL: ${{ steps.pages.outputs.base_url }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          config_path = Path("data/config.json")
+          config = json.loads(config_path.read_text(encoding="utf-8"))
+          configured_url = str(config.get("site", {}).get("site_url") or "").strip()
+
+          needs_auto_url = (
+              not configured_url
+              or "<YOUR_GITHUB_USERNAME>" in configured_url
+              or "<YOUR_REPO_NAME>" in configured_url
+          )
+
+          resolved_url = ""
+          if needs_auto_url:
+              pages_base = os.environ.get("PAGES_BASE_URL", "").strip()
+              owner = os.environ.get("REPO_OWNER", "").strip()
+              repo = (
+                  os.environ.get("REPO_NAME", "").strip()
+                  or os.environ.get("GITHUB_REPOSITORY", "").split("/")[-1].strip()
+              )
+              if pages_base:
+                  resolved_url = pages_base.rstrip("/") + "/"
+              elif repo.lower() == f"{owner.lower()}.github.io":
+                  resolved_url = f"https://{owner}.github.io/"
+              else:
+                  resolved_url = f"https://{owner}.github.io/{repo}/"
+              print(f"ℹ️ 检测到 config.json 使用默认占位地址，已自动推断站点 URL：{resolved_url}")
+          else:
+              print(f"ℹ️ 使用 data/config.json 中配置的站点 URL：{configured_url}")
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"url={resolved_url}\n")
+          PY
+
+      - name: 构建本期学习网页与转发文案（build_site.py）
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_MODE: ${{ inputs.mode }}
+          INPUT_TOPIC_ID: ${{ inputs.topic_id }}
+          INPUT_FORCE: ${{ inputs.force_even_if_paused }}
+          RESOLVED_SITE_URL: ${{ steps.site_url.outputs.url }}
+        run: |
+          set -euo pipefail
+          ARGS=()
+
+          if [ "${EVENT_NAME}" = "schedule" ]; then
+            ARGS+=(--publish-next)
+          else
+            if [ "${INPUT_MODE}" = "rebuild_only" ]; then
+              ARGS+=(--rebuild-only)
+            else
+              ARGS+=(--publish-next)
+            fi
+            if [ -n "${INPUT_TOPIC_ID}" ]; then
+              ARGS+=(--topic-id "${INPUT_TOPIC_ID}")
+            fi
+            if [ "${INPUT_FORCE}" = "true" ]; then
+              ARGS+=(--force)
+            fi
+          fi
+
+          if [ -n "${RESOLVED_SITE_URL}" ]; then
+            ARGS+=(--site-url "${RESOLVED_SITE_URL}")
+          fi
+
+          echo "▶ 执行：python3 scripts/build_site.py ${ARGS[*]}"
+          python3 scripts/build_site.py "${ARGS[@]}"
+
+      - name: 将更新后的归档记录写回仓库（仅当 archive.json 变化时）
+        run: |
+          set -euo pipefail
+          if git diff --quiet data/archive.json; then
+            echo "ℹ️ data/archive.json 无新增变更，跳过 Git 提交。"
+          else
+            ISSUE_CODE="$(python3 -c 'import json; print(json.load(open("dist/latest_meta.json", encoding="utf-8")).get("issue_code", ""))' 2>/dev/null || true)"
+            if [ -n "${ISSUE_CODE}" ]; then
+              COMMIT_MSG="chore: 发布党务微学堂第${ISSUE_CODE}期并更新归档"
+            else
+              COMMIT_MSG="chore: 更新党务微学堂归档记录"
+            fi
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add data/archive.json
+            git commit -m "${COMMIT_MSG}"
+            git push
+            echo "✅ 已将更新后的 data/archive.json 自动提交回仓库。"
+          fi
+
+      - name: 打包上传 GitHub Pages 静态站点产物
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+      - name: 暂存本期元数据供部署后微信推送使用
+        uses: actions/upload-artifact@v4
+        with:
+          name: latest-meta
+          path: dist/latest_meta.json
+          retention-days: 1
+          if-no-files-found: error
+
+  deploy:
+    name: 部署至 GitHub Pages
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    outputs:
+      page_url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: 发布静态站点到 GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
+
+  notify:
+    name: 推送支委微信提醒
+    needs: deploy
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.skip_push) }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出推送脚本与配置
+        uses: actions/checkout@v4
+
+      - name: 配置 Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: 获取本期元数据（dist/latest_meta.json）
+        uses: actions/download-artifact@v4
+        with:
+          name: latest-meta
+          path: dist
+
+      - name: 发送微信审阅与转发提醒（notify_push.py）
+        env:
+          PUSHPLUS_TOKEN: ${{ secrets.PUSHPLUS_TOKEN }}
+          PUSHPLUS_TOPIC: ${{ secrets.PUSHPLUS_TOPIC }}
+          SERVERCHAN_SENDKEY: ${{ secrets.SERVERCHAN_SENDKEY }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_FORCE: ${{ inputs.force_even_if_paused }}
+        run: |
+          set -euo pipefail
+          ARGS=()
+          if [ "${EVENT_NAME}" = "workflow_dispatch" ] && [ "${INPUT_FORCE}" = "true" ]; then
+            ARGS+=(--force)
+          fi
+          python3 scripts/notify_push.py "${ARGS[@]}"

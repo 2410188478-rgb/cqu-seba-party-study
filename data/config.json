@@ -1,0 +1,83 @@
+{
+  "site": {
+    "site_title": "红岩经管 · 党务微学堂",
+    "subtitle": "重庆大学经济与工商管理学院本科生第三党支部 · 线上学习专栏",
+    "branch_name": "重庆大学经济与工商管理学院本科生第三党支部",
+    "parent_org": "中共重庆大学经济与工商管理学院委员会",
+    "site_url": "https://2410188478-rgb.github.io/cqu-seba-party-study/",
+    "footer_note": "学思想 · 强党性 · 重实践 · 建新功"
+  },
+  "schedule": {
+    "enabled": true,
+    "pause_reason": "",
+    "description": "定时频率在 .github/workflows/publish.yml 中调整；寒暑假可将 enabled 改为 false 一键暂停自动出刊与推送"
+  },
+  "news_sources": [
+    {
+      "id": "cpc_people_top",
+      "name": "人民网·中国共产党新闻网（高层动态）",
+      "url": "https://cpc.people.com.cn/GB/64162/index.html",
+      "fallback_urls": [
+        "http://cpc.people.com.cn/GB/64093/64094/index.html",
+        "http://cpc.people.com.cn/"
+      ],
+      "enabled": true,
+      "max_items": 3
+    },
+    {
+      "id": "cpc_people_dj",
+      "name": "人民网·中国共产党新闻网（党建要闻）",
+      "url": "https://cpc.people.com.cn/GB/64093/64387/index.html",
+      "fallback_urls": [
+        "http://cpc.people.com.cn/GB/64093/64387/index.html"
+      ],
+      "enabled": true,
+      "max_items": 3
+    },
+    {
+      "id": "12371_main",
+      "name": "共产党员网（12371.cn）",
+      "url": "https://www.12371.cn/",
+      "fallback_urls": [
+        "https://www.12371.cn/special/zyxw/"
+      ],
+      "enabled": true,
+      "max_items": 3
+    },
+    {
+      "id": "qstheory_dj",
+      "name": "求是网（党建要闻）",
+      "url": "https://www.qstheory.cn/dajian/index.htm",
+      "fallback_urls": [
+        "https://www.qstheory.cn/yaowen/index.htm",
+        "https://www.qstheory.cn/"
+      ],
+      "enabled": true,
+      "max_items": 3
+    }
+  ],
+  "news_settings": {
+    "max_total_items": 6,
+    "timeout_seconds": 12,
+    "portal_links": [
+      {
+        "name": "共产党员网",
+        "url": "https://www.12371.cn/"
+      },
+      {
+        "name": "中国共产党新闻网",
+        "url": "https://cpc.people.com.cn/"
+      },
+      {
+        "name": "求是网",
+        "url": "https://www.qstheory.cn/"
+      }
+    ]
+  },
+  "push": {
+    "enabled": true,
+    "title_prefix": "【党务微学堂】",
+    "greeting": "各位同志大家好！本期支部党务学习专栏已更新，请大家利用碎片时间认真阅读学习：",
+    "closing": "请各位党员、预备党员、发展对象及入党积极分子按时开展线上自学。"
+  }
+}

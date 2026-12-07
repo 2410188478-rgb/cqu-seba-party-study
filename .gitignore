@@ -1,0 +1,11 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+
+# macOS
+.DS_Store
+
+# Generated site & temporary cache (GitHub Actions will regenerate dist/)
+dist/
+data/latest_news_cache.json
